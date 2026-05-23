@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""imgnobg — strip background from an image, save as transparent PNG."""
+import argparse
+import sys
+from pathlib import Path
+
+MODELS = {
+    "u2net": "general-purpose default (~170MB)",
+    "u2netp": "small/fast u2net",
+    "u2net_human_seg": "tuned for human subjects",
+    "isnet-general-use": "newer, often crisper edges (good for illustrations)",
+    "isnet-anime": "anime / line-art / cartoon",
+    "birefnet-general": "high-quality general",
+    "birefnet-portrait": "high-quality portraits",
+}
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(
+        description="Strip background from an image using rembg. Output is a PNG with alpha channel.",
+        epilog="Models:\n" + "\n".join(f"  {k:24s} {v}" for k, v in MODELS.items()),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("input", help="Path to input image")
+    p.add_argument("-o", "--out", help="Output path (default: <input>-nobg.png)")
+    p.add_argument("-m", "--model", default="u2net", choices=list(MODELS.keys()),
+                   help="Segmentation model (default: u2net)")
+    p.add_argument("--alpha-matting", action="store_true",
+                   help="Refine edges using alpha matting (slower, smoother edges)")
+    p.add_argument("--quiet", action="store_true")
+    args = p.parse_args()
+
+    src = Path(args.input).expanduser()
+    if not src.exists():
+        sys.exit(f"input not found: {src}")
+    dst = Path(args.out).expanduser() if args.out else src.with_name(src.stem + "-nobg.png")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        from rembg import remove, new_session
+    except ImportError:
+        sys.exit("missing dependency: pip install 'rembg[cpu]'")
+    from PIL import Image
+
+    if not args.quiet:
+        print(f"input : {src} ({Image.open(src).size}, model={args.model})", file=sys.stderr)
+
+    session = new_session(args.model)
+    img = Image.open(src)
+    kwargs = {"session": session}
+    if args.alpha_matting:
+        kwargs.update(alpha_matting=True, alpha_matting_foreground_threshold=240,
+                      alpha_matting_background_threshold=10, alpha_matting_erode_size=10)
+    out = remove(img, **kwargs)
+    out.save(dst)
+    print(dst)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

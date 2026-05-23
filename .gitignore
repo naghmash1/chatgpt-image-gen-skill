@@ -1,0 +1,8 @@
+# Local development noise
+.DS_Store
+*.swp
+*.bak
+*.bak.*
+
+# Just in case anyone runs the installer from inside the repo dir
+*.tmp
