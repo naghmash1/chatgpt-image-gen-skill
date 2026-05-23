@@ -2,6 +2,15 @@
 
 A Claude Code skill that generates and edits images by driving **chatgpt.com** through a Playwright MCP server. Uses your logged-in ChatGPT Plus/Pro session — no API key, no per-image billing. Ships with `imgnobg`, a small CLI that strips backgrounds locally (rembg / U²Net / ISNet) for cases where you want transparent PNGs.
 
+## Platform support
+
+| Platform | Status |
+|---|---|
+| **Linux** | `install.sh` |
+| **macOS** | `install.sh` |
+| **Windows (WSL2)** | `install.sh` from inside WSL — easiest path |
+| **Windows (native)** | `install.ps1` (PowerShell) |
+
 ## What you get
 
 - **`chatgpt-image-gen` skill** — installed to `~/.claude/skills/chatgpt-image-gen/`. Teaches Claude how to drive ChatGPT to produce images, where to save them per-project, and the full prompt-writing playbook.
@@ -12,37 +21,35 @@ A Claude Code skill that generates and edits images by driving **chatgpt.com** t
 
 | Requirement | Why |
 |---|---|
-| **Claude Code** | The skill is invoked by Claude Code; nothing else uses it. |
+| **Claude Code** | The skill is invoked by Claude Code; nothing else uses it. Works on Linux, macOS, Windows (native or WSL). |
 | **Google Chrome** (not Chromium) | Playwright MCP needs real Chrome to evade Cloudflare bot detection. |
 | **Node.js** (LTS, with `npx`) | Runs the Playwright MCP server. |
 | **Python 3** | For `imgnobg`. |
-| **`jq`** | The installer uses it to safely merge into `~/.claude.json`. |
+| **`jq`** | Used by `install.sh` to safely merge into `~/.claude.json`. Not needed on Windows — `install.ps1` uses built-in PowerShell JSON cmdlets instead. |
 | **ChatGPT Plus or Pro account** | The whole point — image gen lives behind the paid tier. Free tier won't work. |
 
 Install missing tools:
 
 ```bash
 # Debian/Ubuntu
-sudo apt install jq python3 nodejs npm
+sudo apt install jq python3 python3-pip nodejs npm
 
 # macOS
 brew install jq node python3
+
+# Windows (winget) — jq is optional, install.ps1 doesn't need it
+winget install OpenJS.NodeJS.LTS Python.Python.3.12 Google.Chrome
 ```
 
 ## Install
 
+### Linux / macOS
+
 ```bash
-git clone https://github.com/<you>/chatgpt-image-gen-skill.git
+git clone https://github.com/naghmash1/chatgpt-image-gen-skill.git
 cd chatgpt-image-gen-skill
 ./install.sh
 ```
-
-The installer:
-1. Copies the skill to `~/.claude/skills/chatgpt-image-gen/`.
-2. Copies `imgnobg` to `~/.local/bin/` and `chmod +x`s it.
-3. Creates `~/.config/playwright-mcp-chatgpt/` (the persistent Chrome profile dir — initially empty, your login lives here later).
-4. Creates `~/Pictures/chatgpt-images/` (default scratch output dir).
-5. **Backs up `~/.claude.json`** to `~/.claude.json.bak.<timestamp>`, then `jq`-merges in the Playwright MCP block. If a `playwright` MCP entry already exists with different settings, the installer asks before overwriting.
 
 Then install the Python dep for `imgnobg`:
 
@@ -51,6 +58,58 @@ pip install 'rembg[cpu]'
 # or, isolated:
 pipx install --include-deps 'rembg[cpu]'
 ```
+
+### Windows
+
+You have two options. **WSL2 is the easier path** if you're not already invested in native Windows tooling — Claude Code works great inside WSL and the Linux installer above just works.
+
+#### Option A — WSL2 (recommended)
+
+1. Install WSL2 + Ubuntu: `wsl --install` in an elevated PowerShell, reboot.
+2. Open the Ubuntu shell, install prerequisites (`sudo apt install jq python3 python3-pip nodejs npm`).
+3. Install Google Chrome inside WSL (real Chrome, not Chromium): see the [official .deb install steps](https://www.google.com/chrome/).
+4. Clone this repo inside WSL and run `./install.sh`.
+5. Use Claude Code from inside WSL (`claude` command in the Ubuntu shell).
+
+#### Option B — Native Windows
+
+```powershell
+git clone https://github.com/naghmash1/chatgpt-image-gen-skill.git
+cd chatgpt-image-gen-skill
+.\install.ps1
+```
+
+If PowerShell rejects the script with "running scripts is disabled on this system," allow user-scope scripts once:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+```
+
+Then install the Python dep:
+
+```powershell
+py -3 -m pip install "rembg[cpu]"
+```
+
+**Native-Windows paths the installer uses** (everything is under your user profile):
+
+| Purpose | Path |
+|---|---|
+| Skill | `%USERPROFILE%\.claude\skills\chatgpt-image-gen\SKILL.md` |
+| `imgnobg` CLI | `%USERPROFILE%\.local\bin\imgnobg` + `imgnobg.cmd` shim |
+| Chrome profile | `%USERPROFILE%\.config\playwright-mcp-chatgpt\` |
+| Scratch output | `%USERPROFILE%\Pictures\chatgpt-images\` |
+| Claude config | `%USERPROFILE%\.claude.json` (backed up before merge) |
+
+The installer warns if `%USERPROFILE%\.local\bin` isn't on your `PATH` and shows the one-liner to add it permanently.
+
+### What the installer does (any platform)
+
+1. Copies the skill to `~/.claude/skills/chatgpt-image-gen/`.
+2. Copies `imgnobg` to `~/.local/bin/` (+ `imgnobg.cmd` shim on Windows) and makes it executable.
+3. Creates `~/.config/playwright-mcp-chatgpt/` (the persistent Chrome profile dir — initially empty, your login lives here later).
+4. Creates `~/Pictures/chatgpt-images/` (default scratch output dir).
+5. **Backs up `~/.claude.json`** to `~/.claude.json.bak.<timestamp>`, then merges in the Playwright MCP block. If a `playwright` MCP entry already exists with different settings, the installer asks before overwriting.
 
 ## First-time login
 
@@ -95,10 +154,13 @@ For transparent assets, mention *"no background"* / *"transparent"* / *"for over
 | Chrome window shows the chatgpt.com login screen | Log in manually in that window. Tell Claude you're back. |
 | Cloudflare challenge stays on screen | Wait ~5s, retry. If it persists, solve it manually in the visible window. |
 | "Rate limit" notice in the chat | You've hit your Plus/Pro image-gen cap. Wait or upgrade. |
-| `imgnobg: missing dependency` | `pip install 'rembg[cpu]'` |
-| `imgnobg` not found after install | Add `~/.local/bin` to your `PATH`. |
+| `imgnobg: missing dependency` | `pip install 'rembg[cpu]'` (Linux/macOS) or `py -3 -m pip install "rembg[cpu]"` (Windows) |
+| `imgnobg` not found after install | Linux/macOS: add `~/.local/bin` to `PATH`. Windows: add `%USERPROFILE%\.local\bin` to `PATH` (installer prints the exact command). |
+| Windows: `install.ps1: running scripts is disabled` | Run once: `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` |
 
 ## Uninstall
+
+### Linux / macOS
 
 ```bash
 rm -rf ~/.claude/skills/chatgpt-image-gen
@@ -106,6 +168,19 @@ rm -f ~/.local/bin/imgnobg
 jq 'del(.mcpServers.playwright)' ~/.claude.json > ~/.claude.json.tmp && mv ~/.claude.json.tmp ~/.claude.json
 # Optionally also wipe the persistent Chrome profile (this logs you out):
 rm -rf ~/.config/playwright-mcp-chatgpt
+```
+
+### Windows (PowerShell)
+
+```powershell
+Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\chatgpt-image-gen"
+Remove-Item -Force "$env:USERPROFILE\.local\bin\imgnobg","$env:USERPROFILE\.local\bin\imgnobg.cmd" -ErrorAction SilentlyContinue
+$cfg = "$env:USERPROFILE\.claude.json"
+$j = Get-Content -Raw $cfg | ConvertFrom-Json
+$j.mcpServers.PSObject.Properties.Remove('playwright')
+$j | ConvertTo-Json -Depth 100 | Set-Content -Encoding UTF8 $cfg
+# Optionally also wipe the persistent Chrome profile (logs you out of ChatGPT):
+Remove-Item -Recurse -Force "$env:USERPROFILE\.config\playwright-mcp-chatgpt"
 ```
 
 ## Credits
